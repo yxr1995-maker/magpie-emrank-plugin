@@ -1,0 +1,36 @@
+{
+  "name": "magpie-emrank-plugin",
+  "version": "0.2.2",
+  "description": "Magpie & OpenCode provider plugin for EMRank with persistent browser login, embedding/rerank/decision models, token balance & daily check-in",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/emrank.test.mjs",
+    "publish:github": "bash ./publish-github.sh"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode",
+    "opencode-plugin",
+    "emrank",
+    "embedding",
+    "rerank",
+    "checkin"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "name": "EMRank",
+    "summary": {
+      "en": "EMRank embedding, reranker & decision gateway with persistent browser sign-in, Token quota & daily check-in",
+      "zh": "EMRank 向量/重排/决策网关插件，支持持久化浏览器一键登录、模型目录同步、Token 额度查询与每日自动签到"
+    },
+    "maxConcurrency": 8
+  }
+}
