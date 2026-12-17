@@ -1,6 +1,6 @@
 {
   "name": "magpie-emrank-plugin",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Magpie & OpenCode provider plugin for EMRank with persistent browser login, embedding/rerank/decision models, token balance & daily check-in",
   "type": "module",
   "main": "./index.mjs",
