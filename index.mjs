@@ -193,6 +193,12 @@ async function executeCheckIn(auth) {
         (rewardText ? `签到成功，获得 ${rewardText}` : "签到成功"),
     };
   } catch (err) {
+    if (err instanceof EmrankApiError && err.code === "CLOUDFLARE_CHALLENGE") {
+      return {
+        outcome: "failed",
+        message: err.message,
+      };
+    }
     if (err instanceof EmrankApiError && (err.status === 401 || err.status === 403)) {
       return {
         outcome: "failed",
@@ -225,47 +231,58 @@ export async function EMRankPlugin(input = {}, options = {}) {
       type: "oauth",
       label,
       authorize: async (_inputs, { signal } = {}) => {
-        let sessionFlow;
-        try {
-          sessionFlow = await runBrowserLogin({
-            origin: defaultOrigin,
-            browser: options?.browser,
-            profileDir: options?.profileDir,
-            ephemeral,
-            timeoutMs: loginTimeoutMs,
-            verifySession: getSession,
-            log,
-          });
-        } catch (err) {
+        if (signal?.aborted) {
           return {
             type: "failed",
-            error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+            error: "登录已取消",
           };
         }
 
-        const safetyTimer = setTimeout(() => {
-          sessionFlow.abort().catch(() => {});
-        }, loginTimeoutMs + 15_000);
-
-        const onAbort = () => {
-          sessionFlow.abort().catch(() => {});
-        };
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener?.("abort", onAbort, { once: true });
+        let callbackConsumed = false;
 
         return {
           url: "",
           opened: true,
           instructions: ephemeral
-            ? "已弹出全新无痕窗口（用于添加第二个账号）：完成 LinuxDo 或密码登录后窗口会自动关闭。"
-            : "已打开持久化登录窗口（~/.config/magpie/emrank-browser-profile，首次登录 LinuxDo 后会自动记住登录态）：登录完成后窗口将自动关闭并同步密钥。",
+            ? "已打开独立无痕登录窗口（无调试端口模式，用于添加多个账号）：请在窗口中完成人机验证与 LinuxDo / 密码登录，完成后窗口会自动关闭并同步密钥。若 Cloudflare 验证持续阻拦，可关闭窗口并改用「粘贴 Session Cookie」。"
+            : "已打开持久化登录窗口（无调试端口模式，配置保存在 ~/.config/magpie/emrank-browser-profile，首次登录 LinuxDo 后会自动记住登录态）：请在窗口中完成人机验证与登录，完成后窗口会自动关闭并同步密钥。若在 macOS 上手动关闭窗口，请按 Cmd+Q 退出；若 Cloudflare 验证持续阻拦，可改用「粘贴 Session Cookie」。",
           method: "auto",
           callback: async (_code, { signal: callbackSignal } = {}) => {
-            clearTimeout(safetyTimer);
-            if (callbackSignal?.aborted) onAbort();
-            else callbackSignal?.addEventListener?.("abort", onAbort, { once: true });
+            if (callbackConsumed) {
+              return {
+                type: "failed",
+                error: "本次登录回调已处理，请勿重复提交；如需重新登录请重新发起。",
+              };
+            }
+            callbackConsumed = true;
+
+            if (callbackSignal?.aborted) {
+              return {
+                type: "failed",
+                error: "登录已取消",
+              };
+            }
+
+            let sessionFlow = null;
+            const onAbort = () => {
+              sessionFlow?.abort?.().catch(() => {});
+            };
+            callbackSignal?.addEventListener?.("abort", onAbort, { once: true });
 
             try {
+              sessionFlow = await runBrowserLogin({
+                origin: defaultOrigin,
+                browser: options?.browser,
+                profileDir: options?.profileDir,
+                ephemeral,
+                timeoutMs: loginTimeoutMs,
+                verifySession: getSession,
+                log,
+                signal: callbackSignal,
+              });
+              if (callbackSignal?.aborted) {
+                onAbort();
+              }
               const { cookieHeader, session } = await sessionFlow.promise;
               const resolved = await resolveOrCreateApiKey(defaultOrigin, cookieHeader);
               return buildSessionAuthSuccess({
@@ -282,7 +299,8 @@ export async function EMRankPlugin(input = {}, options = {}) {
                 error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
               };
             } finally {
-              await sessionFlow.abort().catch(() => {});
+              callbackSignal?.removeEventListener?.("abort", onAbort);
+              await sessionFlow?.abort?.().catch(() => {});
             }
           },
         };
@@ -510,6 +528,14 @@ export async function EMRankPlugin(input = {}, options = {}) {
             ...(actions.length > 0 ? { actions } : {}),
           };
         } catch (err) {
+          if (err instanceof EmrankApiError && err.code === "CLOUDFLARE_CHALLENGE") {
+            return {
+              plan: PROVIDER_NAME,
+              ...(userLabel ? { user: userLabel } : {}),
+              error: err.message,
+              windows: [],
+            };
+          }
           if (err instanceof EmrankApiError && (err.status === 401 || err.status === 403)) {
             return {
               plan: PROVIDER_NAME,
